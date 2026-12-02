@@ -5,7 +5,7 @@ Switcher opens Codex and Claude Code in VS Code's integrated terminal. Set up se
 ## Install
 
 1. Download the `.vsix` from the [latest GitHub Release](https://github.com/Jasonccfu/switcher/releases/latest).
-2. In VS Code 1.146.0 or later, run **Extensions: Install from VSIX…** from the Command Palette and select the downloaded file.
+2. In VS Code 1.142.0 or later, run **Extensions: Install from VSIX…** from the Command Palette and select the downloaded file.
 
 ## Switch accounts
 
@@ -20,7 +20,7 @@ The picker launches CLI sessions. The official Codex and Claude Code sidebar ext
 
 ## Run locally
 
-1. Open this repository in VS Code 1.146.0 or later with Node.js 24 installed.
+1. Open this repository in VS Code 1.142.0 or later with Node.js 24 installed.
 2. Run `npm ci` and `npm run compile`.
 3. Press `F5` to open the Extension Development Host, then run **Switcher: Switch Account** from its Command Palette.
 

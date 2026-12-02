@@ -10,7 +10,7 @@
     "url": "https://github.com/Jasonccfu/switcher.git"
   },
   "engines": {
-    "vscode": "^1.146.0"
+    "vscode": "^1.142.0"
   },
   "categories": [
     "Other"
@@ -50,7 +50,7 @@
     "test": "vscode-test"
   },
   "devDependencies": {
-    "@types/vscode": "^1.146.0",
+    "@types/vscode": "1.140.0",
     "@types/mocha": "^10.0.10",
     "@types/node": "24.x",
     "typescript-eslint": "^8.61.1",
