@@ -2,7 +2,7 @@
   "name": "switcher",
   "displayName": "Switcher",
   "description": "Switch profiles for Codex and Claude Code",
-  "version": "0.1.0",
+  "version": "0.2.5",
   "publisher": "Jasonccfu",
   "license": "MIT",
   "repository": {
@@ -32,14 +32,35 @@
       {
         "command": "switcher.addAccount",
         "category": "Switcher",
-        "title": "Add Account"
+        "title": "Add Account",
+        "icon": "$(add)"
       },
       {
         "command": "switcher.signIn",
         "category": "Switcher",
-        "title": "Sign In to Account"
+        "title": "Sign In to Account",
+        "icon": "$(sign-in)"
       }
-    ]
+    ],
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "switcher",
+          "title": "Switcher",
+          "icon": "media/switcher.svg"
+        }
+      ]
+    },
+    "views": {
+      "switcher": [
+        {
+          "id": "switcher.accounts",
+          "name": "帳號用量",
+          "type": "webview",
+          "icon": "media/switcher.svg"
+        }
+      ]
+    }
   },
   "scripts": {
     "vscode:prepublish": "npm run compile",

@@ -1,7 +1,9 @@
-import { mkdir, readdir } from 'node:fs/promises';
-import { join } from 'node:path';
+import { lstat, mkdir, readdir, realpath } from 'node:fs/promises';
+import { join, relative, resolve } from 'node:path';
 
-export type ProviderId = 'codex' | 'claude';
+export const providerIds = ['codex', 'claude'] as const;
+export type ProviderId = typeof providerIds[number];
+export const providerLabels: Record<ProviderId, string> = { codex: 'Codex', claude: 'Claude Code' };
 
 export interface AccountProfile {
 	provider: ProviderId;
@@ -9,7 +11,7 @@ export interface AccountProfile {
 	directory?: string;
 }
 
-const directoryPrefix = 'account-';
+export const directoryPrefix = 'account-';
 
 export function validateProfileName(name: string): string | undefined {
 	if (!/^[\p{L}\p{N}][\p{L}\p{N}\p{M} _-]{0,39}$/u.test(name.trim().normalize())) {
@@ -59,13 +61,54 @@ export async function listProfiles(storagePath: string, provider: ProviderId): P
 	}
 }
 
+export async function deleteProfile(
+	storagePath: string,
+	profile: AccountProfile,
+	remove: (directory: string) => Promise<void>,
+): Promise<void> {
+	if (!profile.directory || !providerIds.includes(profile.provider)
+		|| validateProfileName(profile.name) || profile.name !== profile.name.trim().normalize()) {
+		throw new Error('Choose a named profile to delete.');
+	}
+	const storageDirectory = resolve(storagePath);
+	const segments = ['profiles', profile.provider, directoryPrefix + profile.name];
+	if (relative(join(storageDirectory, ...segments), resolve(profile.directory)) !== '') {
+		throw new Error('The profile directory does not match this account.');
+	}
+
+	let target: string;
+	try {
+		if (!(await lstat(storageDirectory)).isDirectory()) {
+			throw new Error('The profile storage must be a directory.');
+		}
+		const canonicalStorage = await realpath(storageDirectory);
+		let directory = canonicalStorage;
+		for (const segment of segments) {
+			directory = join(directory, segment);
+			if (!(await lstat(directory)).isDirectory()) {
+				throw new Error('The profile path must contain only directories.');
+			}
+		}
+		target = await realpath(directory);
+		if (relative(join(canonicalStorage, ...segments), target) !== '') {
+			throw new Error('The profile directory is outside its expected storage path.');
+		}
+	} catch (error) {
+		if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+			return;
+		}
+		throw error;
+	}
+	await remove(target);
+}
+
 export function terminalLaunch(profile: AccountProfile, action: 'open' | 'login'): {
 	command: string;
 	env?: Record<string, string | null>;
 } {
 	if (profile.provider === 'codex') {
 		return {
-			command: action === 'login' ? 'codex login' : 'codex',
+			command: action === 'login' ? 'codex login --device-auth' : 'codex',
 			env: profile.directory ? {
 				CODEX_HOME: profile.directory,
 				CODEX_SQLITE_HOME: null,
