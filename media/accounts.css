@@ -151,7 +151,8 @@ p {
 	padding-inline: 5px;
 }
 
-.action--login {
+.action--login,
+.action--rename {
 	color: var(--muted);
 }
 
@@ -368,6 +369,11 @@ p {
 
 .account__controls {
 	flex-wrap: wrap;
+	gap: 3px;
+}
+
+.account__controls .action {
+	padding-inline: 5px;
 }
 
 .account__meta {

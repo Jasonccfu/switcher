@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.6
+
+- Verify the selected ChatGPT identity with Codex before asking to restart VS Code on Windows.
+- Restore the prior Windows Codex home when the selected account fails verification.
+- Show detected default accounts by login name and allow profiles to be renamed.
+
 ## 0.2.5
 
 - Moved account switching to a dashboard in the left Activity Bar.

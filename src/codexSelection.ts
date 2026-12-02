@@ -32,3 +32,49 @@ export function originalCodexHome(
 	const userHome = isSwitcherCodexHome(storagePath, homes.user) ? saved?.user : homes.user;
 	return userHome ?? homes.machine;
 }
+
+export async function setVerifiedCodexHome(
+	previous: WindowsCodexHomes,
+	targetUserHome: string | null,
+	read: () => Promise<WindowsCodexHomes>,
+	write: (home: string | null) => Promise<void>,
+	verifyAccount: (home: string | null) => Promise<void>,
+): Promise<string | null> {
+	const originalHome = previous.user ?? previous.machine;
+	const targetHome = targetUserHome ?? previous.machine;
+	const changed = !sameCodexHome(originalHome, targetHome);
+	const current = await read();
+	if (current.user !== previous.user || current.machine !== previous.machine) {
+		throw new Error('Windows 的 Codex 設定已變更。請重新選擇帳號。');
+	}
+	try {
+		if (changed) {
+			await write(targetUserHome);
+		}
+		const updated = await read();
+		if (!sameCodexHome(updated.user ?? updated.machine, targetHome)) {
+			throw new Error('Windows 未套用選定的 Codex profile。');
+		}
+		await verifyAccount(updated.user ?? updated.machine);
+		const verified = await read();
+		if (verified.user !== updated.user || verified.machine !== updated.machine) {
+			throw new Error('驗證期間 Windows 的 Codex 設定已變更。請重新選擇帳號。');
+		}
+		return verified.user ?? verified.machine;
+	} catch (error) {
+		if (changed) {
+			try {
+				const updated = await read();
+				if (updated.user === targetUserHome) {
+					await write(previous.user);
+					if ((await read()).user !== previous.user) {
+						throw new Error('Rollback did not restore CODEX_HOME');
+					}
+				}
+			} catch {
+				throw new Error('Codex 驗證失敗，且無法確認 Windows 已還原原本設定。');
+			}
+		}
+		throw error;
+	}
+}

@@ -92,8 +92,8 @@ export function parseCodexUsage(result: Record<string, unknown>, accountPlan?: s
 	};
 }
 
-export async function readCodexUsage(profile: AccountProfile, defaultHome?: string | null): Promise<AccountUsage> {
-	const child = startCodexAppServer(profile, defaultHome);
+export async function readCodexUsage(profile: AccountProfile, defaultHome?: string | null, executable?: string): Promise<AccountUsage> {
+	const child = startCodexAppServer(profile, defaultHome, { executable });
 	const lines = createInterface({ input: child.stdout, crlfDelay: Infinity });
 
 	return new Promise<AccountUsage>(resolve => {

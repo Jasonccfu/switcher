@@ -1,7 +1,7 @@
 import * as vscode from 'vscode';
-import { existingLogin, registerAccountsView } from './accountsView';
+import { registerAccountsView } from './accountsView';
 import { clearClaudeUsage, prepareClaudeUsage } from './claudeUsage';
-import { AccountProfile, createProfile, listProfiles, providerIds, providerLabels, terminalLaunch, validateProfileName } from './profiles';
+import { AccountProfile, createProfile, providerIds, providerLabels, terminalLaunch, validateProfileName } from './profiles';
 
 interface ProfileItem extends vscode.QuickPickItem {
 	profile?: AccountProfile;
@@ -15,6 +15,7 @@ export function activate(context: vscode.ExtensionContext): void {
 		addAccount: () => run(addAccount),
 		launch: (profile, action) => run(() => launch(profile, action)),
 		deleteAccount: profile => run(() => accountsView.remove(profile)),
+		renameAccount: profile => run(() => accountsView.rename(profile)),
 	});
 	context.subscriptions.push(
 		vscode.commands.registerCommand('switcher.switchAccount', () => run(() => chooseAccount('open'))),
@@ -38,20 +39,16 @@ export function activate(context: vscode.ExtensionContext): void {
 	}
 
 	async function chooseAccount(action: 'open' | 'login'): Promise<void> {
-		const profileGroups = await Promise.all(providerIds.map(async provider => {
-			const profiles = await listProfiles(storagePath, provider);
-			return [
-				{ label: providerLabels[provider], kind: vscode.QuickPickItemKind.Separator },
-				{
-					label: 'Existing login',
-					description: 'Uses your usual CLI settings',
-					profile: existingLogin(provider),
-				},
-				...profiles.map(profile => ({ label: profile.name, profile })),
-			];
-		}));
+		await accountsView.reloadProfiles();
+		const choices = accountsView.accountChoices();
 		const items: ProfileItem[] = [
-			...profileGroups.flat(),
+			...providerIds.flatMap(provider => {
+				const profiles = choices.filter(({ profile }) => profile.provider === provider);
+				return profiles.length ? [
+					{ label: providerLabels[provider], kind: vscode.QuickPickItemKind.Separator },
+					...profiles.map(({ name, profile }) => ({ label: name, profile })),
+				] : [];
+			}),
 			{ label: '', kind: vscode.QuickPickItemKind.Separator },
 			{ label: '$(add) Add Account…', addAccount: true },
 		];
@@ -98,7 +95,7 @@ export function activate(context: vscode.ExtensionContext): void {
 				return;
 			}
 		}
-		const label = `${providerLabels[profile.provider]} · ${profile.name}`;
+		const label = `${providerLabels[profile.provider]} · ${accountsView.profileName(profile) ?? profile.name}`;
 		let { command, env } = terminalLaunch(profile, action);
 		const documentUri = vscode.window.activeTextEditor?.document.uri;
 		const workspaceFolder = (documentUri && vscode.workspace.getWorkspaceFolder(documentUri)) ?? vscode.workspace.workspaceFolders?.[0];

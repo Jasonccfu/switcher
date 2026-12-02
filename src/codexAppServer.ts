@@ -3,12 +3,18 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { AccountProfile, terminalLaunch } from './profiles';
 
-export function startCodexAppServer(profile: AccountProfile, defaultHome?: string | null) {
+export interface CodexAppServerOptions {
+	inheritedEnvironment?: boolean;
+	executable?: string;
+}
+
+export function startCodexAppServer(profile: AccountProfile, defaultHome?: string | null, options?: CodexAppServerOptions) {
 	const windows = process.platform === 'win32';
 	const env = { ...process.env };
-	const overrides = terminalLaunch(profile, 'open').env ?? {};
-	if (!profile.directory && defaultHome !== undefined) {
-		overrides.CODEX_HOME = defaultHome;
+	const overrides = options?.inheritedEnvironment ? {} : terminalLaunch(profile, 'open').env ?? {};
+	const home = profile.directory ?? defaultHome;
+	if (home !== undefined) {
+		overrides.CODEX_HOME = home;
 	}
 	for (const [key, value] of Object.entries(overrides)) {
 		for (const inheritedKey of Object.keys(env)) {
@@ -21,8 +27,9 @@ export function startCodexAppServer(profile: AccountProfile, defaultHome?: strin
 		}
 	}
 	// Literal shell arguments support Windows npm shims without interpolating a profile path.
-	const executable = windows ? process.env.ComSpec || 'cmd.exe' : 'codex';
-	const args = windows ? ['/d', '/c', 'codex', 'app-server'] : ['app-server'];
+	const useShim = windows && !options?.executable;
+	const executable = options?.executable || (useShim ? process.env.ComSpec || 'cmd.exe' : 'codex');
+	const args = useShim ? ['/d', '/c', 'codex', 'app-server'] : ['app-server'];
 	return spawn(executable, args, { cwd: homedir(), env, windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] });
 }
 

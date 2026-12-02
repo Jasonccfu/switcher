@@ -189,6 +189,8 @@
 
 	function accountRow(account, index, usesSystemCodex) {
 		const switchesSystemCodex = usesSystemCodex && account.provider === 'codex';
+		const checking = switchesSystemCodex && account.switching;
+		const busy = checking || account.deleting;
 		const pendingRestart = switchesSystemCodex && account.pendingRestart;
 		const current = !pendingRestart && (account.current || (switchesSystemCodex && account.selected));
 		const selected = account.selected || current || pendingRestart;
@@ -199,9 +201,9 @@
 		if (current) {
 			item.classList.add('account--current');
 		}
-		const profileName = account.isDefault ? '既有登入' : account.name;
-		const name = account.accountName || profileName;
-		const showProfile = name !== profileName;
+		const name = account.name;
+		const accountName = account.accountName;
+		const showAccount = accountName && accountName !== name;
 		const expanded = account.id === expandedId;
 		const available = reportedMetrics(account.usage);
 		const accountStatus = pendingRestart ? '待重開' : current ? '目前選用' : '上次開啟';
@@ -216,8 +218,8 @@
 			if (pendingRestart) {
 				lines.push('重開 VS Code 後套用此帳號');
 			}
-			if (showProfile) {
-				lines.push(`Profile：${profileName}`);
+			if (showAccount) {
+				lines.push(`登入帳號：${accountName}`);
 			}
 			if (account.plan) {
 				lines.push(`方案：${account.plan}`);
@@ -246,14 +248,14 @@
 			heading.append(plan);
 		}
 		identity.append(heading);
-		if (showProfile || current || pendingRestart) {
+		if (showAccount || current || pendingRestart) {
 			const metadata = make('span', 'account__profile');
-			if (showProfile) {
-				const profile = make('span', 'account__alias', profileName);
+			if (showAccount) {
+				const identityLabel = make('span', 'account__alias', accountName);
 				if (!selected) {
-					profile.title = profileName;
+					identityLabel.title = accountName;
 				}
-				metadata.append(profile);
+				metadata.append(identityLabel);
 			}
 			if (pendingRestart) {
 				const badge = make('span', 'account__state account__state--pending', '待重開');
@@ -265,13 +267,16 @@
 			identity.append(metadata);
 		}
 		toggle.append(caret, identity, accountMetrics(account.usage, available, !selected));
-		const open = button('open', switchesSystemCodex ? '切換' : '↗', account.id);
+		const open = button('open', checking ? '驗證中' : switchesSystemCodex ? '切換' : '↗', account.id);
 		if (switchesSystemCodex) {
 			open.classList.add('action--switch');
 		}
-		open.title = switchesSystemCodex ? `切換預設 Codex ${name}` : `開啟 ${name}`;
+		open.title = checking ? `正在驗證 Codex 帳號 ${name}` : switchesSystemCodex ? `切換預設 Codex ${name}` : `開啟 ${name}`;
 		open.setAttribute('aria-label', open.title);
-		if (account.deleting) {
+		if (checking) {
+			open.setAttribute('aria-busy', 'true');
+		}
+		if (busy) {
 			open.setAttribute('aria-disabled', 'true');
 		}
 		row.append(toggle, open);
@@ -279,8 +284,8 @@
 		details.id = detailsId;
 		details.hidden = !expanded;
 		if (expanded) {
-			if (showProfile) {
-				details.append(make('p', 'account__signed-in', name));
+			if (showAccount) {
+				details.append(make('p', 'account__signed-in', accountName));
 			}
 			const actions = make('div', 'account__footer');
 			const info = make('div', 'account__meta');
@@ -297,14 +302,19 @@
 				login.title = '使用配對碼登入';
 			}
 			login.setAttribute('aria-label', deviceLogin ? `使用配對碼登入 ${name}` : `登入 ${name}`);
-			if (account.deleting) {
+			if (busy) {
 				login.setAttribute('aria-disabled', 'true');
 			}
-			controls.append(login);
+			const rename = button('rename', '重新命名', account.id);
+			rename.setAttribute('aria-label', `重新命名 ${name}`);
+			if (busy) {
+				rename.setAttribute('aria-disabled', 'true');
+			}
+			controls.append(login, rename);
 			if (!account.isDefault) {
 				const remove = button('delete', account.deleting ? '刪除中…' : '刪除 Profile', account.id);
-				remove.setAttribute('aria-label', account.deleting ? `正在刪除 Profile ${profileName}` : `刪除 Profile ${profileName}`);
-				if (account.deleting) {
+				remove.setAttribute('aria-label', account.deleting ? `正在刪除 Profile ${name}` : `刪除 Profile ${name}`);
+				if (busy) {
 					remove.setAttribute('aria-disabled', 'true');
 				}
 				controls.append(remove);

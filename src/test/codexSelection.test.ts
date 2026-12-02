@@ -1,7 +1,7 @@
 import * as assert from 'node:assert/strict';
 import { homedir } from 'node:os';
 import { win32 } from 'node:path';
-import { isSwitcherCodexHome, originalCodexHome, sameCodexHome } from '../codexSelection';
+import { isSwitcherCodexHome, originalCodexHome, sameCodexHome, setVerifiedCodexHome } from '../codexSelection';
 
 suite('Windows Codex home selection', () => {
 	const storage = 'C:\\State\\switcher';
@@ -34,5 +34,58 @@ suite('Windows Codex home selection', () => {
 		assert.equal(originalCodexHome(storage, { user: managed, machine }, undefined), machine);
 		assert.equal(originalCodexHome(storage, { user: null, machine }, undefined), machine);
 		assert.equal(originalCodexHome(storage, { user: null, machine: null }, undefined), null);
+	});
+
+	test('verifies the account from the effective home after the Windows write', async () => {
+		let configured = user;
+		const calls: string[] = [];
+		const selected = await setVerifiedCodexHome({ user, machine }, managed,
+			async () => ({ user: configured, machine }),
+			async home => {
+				assert.equal(home, managed);
+				calls.push('write');
+				configured = managed;
+			},
+			async home => {
+				assert.equal(home, managed);
+				assert.equal(configured, managed);
+				calls.push('verify');
+			});
+		assert.equal(selected, managed);
+		assert.deepEqual(calls, ['write', 'verify']);
+	});
+
+	test('restores the original Windows home when the effective account fails verification', async () => {
+		let configured: string | null = user;
+		const writes: (string | null)[] = [];
+		await assert.rejects(setVerifiedCodexHome({ user, machine }, managed,
+			async () => ({ user: configured, machine }),
+			async home => {
+				writes.push(home);
+				configured = home;
+			},
+			async () => { throw new Error('Account does not match'); }), /Account does not match/);
+		assert.equal(configured, user);
+		assert.deepEqual(writes, [managed, user]);
+	});
+
+	test('fails when the Windows write does not apply', async () => {
+		await assert.rejects(setVerifiedCodexHome({ user, machine }, managed,
+			async () => ({ user, machine }), async () => {}, async () => assert.fail('Account must not be verified')));
+	});
+
+	test('preserves an external Windows change made during account verification', async () => {
+		let configured: string | null = user;
+		const writes: (string | null)[] = [];
+		const external = 'C:\\Updated\\codex';
+		await assert.rejects(setVerifiedCodexHome({ user, machine }, managed,
+			async () => ({ user: configured, machine }),
+			async home => {
+				writes.push(home);
+				configured = home;
+			},
+			async () => { configured = external; }));
+		assert.equal(configured, external);
+		assert.deepEqual(writes, [managed]);
 	});
 });

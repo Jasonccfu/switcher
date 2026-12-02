@@ -4,9 +4,10 @@ import { basename, dirname } from 'node:path';
 import * as vscode from 'vscode';
 import { readClaudeAccount, type ClaudeAccount } from './claudePlan';
 import { readClaudeUsage } from './claudeUsage';
+import { readCodexAccount } from './codexAccount';
 import { CodexAppServerShutdownError, signInCodexDevice, type CodexDeviceCode } from './codexDeviceLogin';
 import { readCodexHome, writeCodexHome, type WindowsCodexHomes } from './codexHome';
-import { isSwitcherCodexHome, originalCodexHome, sameCodexHome } from './codexSelection';
+import { isSwitcherCodexHome, originalCodexHome, sameCodexHome, setVerifiedCodexHome } from './codexSelection';
 import { readCodexUsage } from './codexUsage';
 import { AccountProfile, deleteProfile, listProfiles, ProviderId, providerIds, providerLabels } from './profiles';
 import { prepareVsCodeRestart } from './restartVsCode';
@@ -22,12 +23,31 @@ const officialExtensions: Record<ProviderId, string> = {
 	claude: 'anthropic.claude-code',
 };
 
-export function existingLogin(provider: ProviderId): AccountProfile {
-	return { provider, name: 'Existing login' };
+function defaultProfile(provider: ProviderId): AccountProfile {
+	return { provider, name: providerLabels[provider] };
 }
 
 function accountId(profile: AccountProfile): string {
 	return profile.directory ? `${profile.provider}:account:${profile.name}` : `${profile.provider}:default`;
+}
+
+function codexExecutable(): string | undefined {
+	if (process.platform !== 'win32') {
+		return;
+	}
+	const config = vscode.workspace.getConfiguration('chatgpt');
+	const custom = vscode.workspace.isTrusted ? config.get<string>('cliExecutable') : config.inspect<string>('cliExecutable')?.globalValue;
+	if (typeof custom === 'string' && custom.trim()) {
+		return custom.trim();
+	}
+	const extension = vscode.extensions.getExtension(officialExtensions.codex);
+	const platform = process.arch === 'arm64' ? 'aarch64' : 'x86_64';
+	return extension && vscode.Uri.joinPath(extension.extensionUri, 'bin', `windows-${platform}`, 'codex.exe').fsPath;
+}
+
+function codexRunsInWsl(): boolean {
+	return Boolean(vscode.extensions.getExtension(officialExtensions.codex) &&
+		vscode.workspace.getConfiguration('chatgpt').get<boolean>('runCodexInWindowsSubsystemForLinux'));
 }
 
 function installedLogos() {
@@ -53,6 +73,7 @@ interface ViewActions {
 	addAccount(): Promise<void>;
 	launch(profile: AccountProfile, action: 'open' | 'login'): Promise<void>;
 	deleteAccount(profile: AccountProfile): Promise<void>;
+	renameAccount(profile: AccountProfile): Promise<void>;
 }
 
 interface CachedUsage {
@@ -87,6 +108,7 @@ export function registerAccountsView(context: vscode.ExtensionContext, actions: 
 	let homeRead = 0;
 	let cancelPendingRestart: (() => void) | undefined;
 	let deleting: string | undefined;
+	let switching: string | undefined;
 	let pairing: { id: string; profileName: string; abort: AbortController; code?: CodexDeviceCode; task: Promise<void> } | undefined;
 
 	const timer = setInterval(() => {
@@ -154,10 +176,13 @@ export function registerAccountsView(context: vscode.ExtensionContext, actions: 
 	return {
 		systemCodex,
 		reloadProfiles,
+		accountChoices,
+		profileName,
 		invalidate,
 		startPairing,
 		switchCodex,
 		remove,
+		rename,
 		trackSignIn(profile: AccountProfile, terminal: vscode.Terminal): void {
 			loginTerminals.set(terminal, accountId(profile));
 		},
@@ -192,57 +217,114 @@ export function registerAccountsView(context: vscode.ExtensionContext, actions: 
 			const previousDefault = defaultCodexHome();
 			windowsHomes = homes;
 			if (!sameCodexHome(previousDefault === undefined ? process.env.CODEX_HOME : previousDefault, defaultCodexHome())) {
-				invalidate(existingLogin('codex'));
+				invalidate(defaultProfile('codex'));
 			}
 		}
 		return homes;
 	}
 
 	async function switchCodex(profile: AccountProfile): Promise<void> {
-		cancelPendingRestart?.();
-		cancelPendingRestart = undefined;
-		const homes = await syncCodexHome();
-		const saved = context.globalState.get<{ user: string | null }>(codexOriginalHomeKey);
-		const managed = isSwitcherCodexHome(storagePath, homes.user);
-		const target = profile.directory ?? (managed ? saved?.user ?? null : homes.user);
-		const effectiveHome = target ?? homes.machine;
-		if (!sameCodexHome(homes.user ?? homes.machine, effectiveHome)) {
+		if (codexRunsInWsl()) {
+			throw new Error('官方 Codex 目前設定為在 WSL 執行。請在 VS Code 設定關閉「Run Codex in Windows Subsystem for Linux」，再切換 Windows 的 Codex 帳號。');
+		}
+		if (pairing?.id === accountId(profile)) {
+			throw new Error('請先完成這個帳號的裝置配對，再切換。');
+		}
+		switching = accountId(profile);
+		render();
+		try {
+			cancelPendingRestart?.();
+			cancelPendingRestart = undefined;
+			const homes = await syncCodexHome();
+			const saved = context.globalState.get<{ user: string | null }>(codexOriginalHomeKey);
+			const managed = isSwitcherCodexHome(storagePath, homes.user);
+			const target = profile.directory ?? (managed ? saved?.user ?? null : homes.user);
+			const executable = codexExecutable();
 			if (profile.directory && !(await stat(profile.directory).catch(() => undefined))?.isDirectory()) {
 				throw new Error('找不到這個 Codex profile。請重新整理帳號列表。');
 			}
-			const current = await syncCodexHome();
-			if (current.user !== homes.user || current.machine !== homes.machine) {
-				throw new Error('Windows 的 Codex 設定已變更。請重新選擇要切換的帳號。');
+			const account = await readCodexAccount(profile, target ?? homes.machine, { executable });
+			if (account?.type !== 'chatgpt') {
+				throw new Error('這個 profile 尚未連結 ChatGPT 帳號。請完成裝置配對後再切換。');
 			}
-			if (!managed) {
+			const accountName = account.name ?? profileName(profile) ?? profile.name;
+			if (!managed && !sameCodexHome(homes.user ?? homes.machine, target ?? homes.machine)) {
 				await context.globalState.update(codexOriginalHomeKey, { user: homes.user });
 			}
-			await writeCodexHome(target);
-			const updated = await syncCodexHome();
-			if (!sameCodexHome(updated.user ?? updated.machine, effectiveHome)) {
-				throw new Error('無法確認 Windows 已套用選定的 Codex profile。');
+			const verifyAccount = async (home: string | null) => {
+				const loaded = await readCodexAccount(defaultProfile('codex'), home, { executable, inheritedEnvironment: true });
+				const matches = account.userId && loaded?.userId
+					? loaded.userId === account.userId
+					: account.name && loaded?.name?.toLowerCase() === account.name.toLowerCase();
+				if (loaded?.type !== 'chatgpt' || !matches) {
+					throw new Error('Codex 沒有載入選定的帳號。請檢查 CODEX_ACCESS_TOKEN、CODEX_API_KEY 或 OPENAI_API_KEY 是否覆蓋登入。');
+				}
+			};
+			const effectiveHome = await setVerifiedCodexHome(homes, target, readCodexHome, writeCodexHome, verifyAccount);
+			await confirmCodexHome(effectiveHome);
+			switching = undefined;
+			render();
+			void refreshUsage(false);
+			const restart = await vscode.window.showInformationMessage(`已確認 Windows 的 Codex 預設帳號為 ${accountName}。現在重新啟動 VS Code？`, {
+				modal: true,
+				detail: 'VS Code 重開後會載入這個帳號。其他已開啟的 Codex 程式需各自重開。',
+			}, '重開 VS Code');
+			if (restart) {
+				if (codexRunsInWsl() || codexExecutable() !== executable) {
+					throw new Error('官方 Codex 的執行設定已變更。請重新選擇帳號。');
+				}
+				await verifyAccount(effectiveHome);
+				await confirmCodexHome(effectiveHome);
+				cancelPendingRestart = await prepareVsCodeRestart(vsCodeUserDataPath(), effectiveHome);
+				try {
+					await vscode.commands.executeCommand('workbench.action.quit');
+				} catch (error) {
+					cancelPendingRestart();
+					cancelPendingRestart = undefined;
+					throw error;
+				}
+			}
+		} finally {
+			if (switching) {
+				switching = undefined;
+				await syncCodexHome().catch(() => {});
+				render();
 			}
 		}
-		render();
-		void refreshUsage(false);
-		if (sameCodexHome(process.env.CODEX_HOME, effectiveHome)) {
-			void vscode.window.showInformationMessage('這個 profile 是 Windows 的 Codex 預設帳號。');
-			return;
+	}
+
+	async function confirmCodexHome(effectiveHome: string | null): Promise<void> {
+		const current = await syncCodexHome();
+		if (!sameCodexHome(current.user ?? current.machine, effectiveHome)) {
+			render();
+			throw new Error('Windows 的 Codex 設定已變更。請重新選擇帳號。');
 		}
-		const restart = await vscode.window.showInformationMessage('已切換 Windows 的 Codex 預設帳號。現在重新啟動 VS Code？', {
-			modal: true,
-			detail: '所有 VS Code 視窗會先關閉，再依照 VS Code 的設定重新開啟。其他已開啟的 Codex 程式需各自重開。',
-		}, '重開 VS Code');
-		if (restart) {
-			const current = await syncCodexHome();
-			cancelPendingRestart = await prepareVsCodeRestart(vsCodeUserDataPath(), current.user ?? current.machine);
-			try {
-				await vscode.commands.executeCommand('workbench.action.quit');
-			} catch (error) {
-				cancelPendingRestart();
-				cancelPendingRestart = undefined;
-				throw error;
-			}
+	}
+
+	function profileName(profile: AccountProfile): string | undefined {
+		const id = accountId(profile);
+		const alias = context.globalState.get<string>(`profileName:${id}`);
+		const usage = cache.get(id)?.usage;
+		return alias ?? (profile.directory ? profile.name : usage?.accountName ?? (usage?.plan === 'API Key' ? 'API Key' : undefined));
+	}
+
+	function accountChoices(): { profile: AccountProfile; name: string }[] {
+		return Array.from(profiles.values()).flatMap(profile => {
+			const name = profileName(profile);
+			return name ? [{ profile, name }] : [];
+		});
+	}
+
+	async function rename(profile: AccountProfile): Promise<void> {
+		const name = await vscode.window.showInputBox({
+			title: '重新命名 Profile',
+			value: profileName(profile),
+			validateInput: value => !value.trim() || value.trim().length > 60 || /\p{Cc}/u.test(value.trim())
+				? '請輸入 1 到 60 個字元的名稱。' : undefined,
+		});
+		if (name !== undefined) {
+			await context.globalState.update(`profileName:${accountId(profile)}`, name.trim().normalize());
+			render();
 		}
 	}
 
@@ -273,8 +355,8 @@ export function registerAccountsView(context: vscode.ExtensionContext, actions: 
 				pairing.code = code;
 				render();
 			}
-		}, abort.signal, defaultCodexHome());
-		pairing = { id, profileName: profile.directory ? profile.name : '既有登入', abort, task };
+		}, abort.signal, defaultCodexHome(), codexExecutable());
+		pairing = { id, profileName: profileName(profile) ?? profile.name, abort, task };
 		render();
 		void vscode.commands.executeCommand('switcher.accounts.focus');
 		void task.then(() => {
@@ -314,7 +396,7 @@ export function registerAccountsView(context: vscode.ExtensionContext, actions: 
 		}
 		const terminals = vscode.window.terminals.filter(terminal => terminal.exitStatus === undefined &&
 			(terminalAccounts.get(terminal)?.id === id || loginTerminals.get(terminal) === id));
-		const confirmed = await vscode.window.showWarningMessage(`刪除「${profile.name}」？`, {
+		const confirmed = await vscode.window.showWarningMessage(`刪除「${profileName(profile) ?? profile.name}」？`, {
 			modal: true,
 			detail: `這會移除 ${providerLabels[profile.provider]} profile 及其本機資料。${terminals.length ? `此視窗中該 profile 的 ${terminals.length} 個終端機會關閉。` : ''}`,
 		}, '刪除 Profile');
@@ -350,6 +432,7 @@ export function registerAccountsView(context: vscode.ExtensionContext, actions: 
 			});
 			profiles.delete(id);
 			invalidate(profile);
+			await context.globalState.update(`profileName:${id}`, undefined);
 			if (lastAccounts.get(profile.provider) === id) {
 				lastAccounts.delete(profile.provider);
 				await context.workspaceState.update(`${lastAccountKey}:${profile.provider}`, undefined);
@@ -422,12 +505,15 @@ export function registerAccountsView(context: vscode.ExtensionContext, actions: 
 				render();
 				break;
 			case 'delete':
+			case 'rename':
 			case 'open':
 			case 'login': {
 				const profile = typeof message.id === 'string' ? profiles.get(message.id) : undefined;
 				if (profile) {
 					if (message.action === 'delete') {
 						await actions.deleteAccount(profile);
+					} else if (message.action === 'rename') {
+						await actions.renameAccount(profile);
 					} else {
 						await actions.launch(profile, message.action);
 					}
@@ -438,16 +524,13 @@ export function registerAccountsView(context: vscode.ExtensionContext, actions: 
 	}
 
 	async function reloadProfiles(): Promise<void> {
-		if (!view) {
-			return;
-		}
 		const groups = await Promise.all(providerIds.map(async provider =>
-			[existingLogin(provider), ...await listProfiles(storagePath, provider)],
+			[defaultProfile(provider), ...await listProfiles(storagePath, provider)],
 		));
 		profiles = new Map(groups.flat().map(profile => [accountId(profile), profile]));
 		for (const [id, profile] of profiles) {
 			if (!lastAccounts.has(profile.provider)
-				&& (legacyLastAccount === id || legacyLastAccount === `${providerLabels[profile.provider]} · ${profile.name}`)) {
+				&& (legacyLastAccount === id || legacyLastAccount === `${providerLabels[profile.provider]} · ${profile.directory ? profile.name : 'Existing login'}`)) {
 				lastAccounts.set(profile.provider, id);
 			}
 		}
@@ -476,13 +559,14 @@ export function registerAccountsView(context: vscode.ExtensionContext, actions: 
 			systemCodex,
 			pairing: pairing && !pairing.abort.signal.aborted ? { profileName: pairing.profileName, ...pairing.code } : undefined,
 			refreshing: refreshInProgress !== undefined,
-			accounts: Array.from(profiles, ([id, profile]) => {
+			accounts: accountChoices().map(({ name, profile }) => {
+				const id = accountId(profile);
 				const usage = cache.get(id)?.usage;
 				const activeAccount = activeAccounts.get(profile.provider);
 				const managed = systemCodex && profile.provider === 'codex';
 				return {
 					id,
-					name: profile.name,
+					name,
 					accountName: usage?.accountName,
 					provider: profile.provider,
 					isDefault: profile.directory === undefined,
@@ -490,6 +574,7 @@ export function registerAccountsView(context: vscode.ExtensionContext, actions: 
 					current: managed ? currentAccount === id : activeAccount === id,
 					pendingRestart: managed && configuredAccount === id && !sameCodexHome(configured, running),
 					deleting: deleting === id,
+					switching: switching === id,
 					plan: usage?.plan,
 					usage: usage ?? { status: 'loading' },
 				};
@@ -533,7 +618,7 @@ export function registerAccountsView(context: vscode.ExtensionContext, actions: 
 		for (let index = 0; index < pending.length; index += 3) {
 			await Promise.all(pending.slice(index, index + 3).map(async ([id, profile]) => {
 				const revision = revisions.get(id);
-				const read = profile.provider === 'codex' ? readCodexUsage(profile, defaultCodexHome()) : readClaudeUsage(profile);
+				const read = profile.provider === 'codex' ? readCodexUsage(profile, defaultCodexHome(), codexExecutable()) : readClaudeUsage(profile);
 				const [usage, account] = await Promise.all([
 					read.catch((): AccountUsage => ({
 						status: 'unavailable',

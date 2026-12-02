@@ -46,11 +46,12 @@ export async function signInCodexDevice(
 	onCode: (code: CodexDeviceCode) => void,
 	signal: AbortSignal,
 	defaultHome?: string | null,
+	executable?: string,
 ): Promise<void> {
 	if (signal.aborted) {
 		throw canceledLogin();
 	}
-	const child = startCodexAppServer(profile, defaultHome);
+	const child = startCodexAppServer(profile, defaultHome, { executable });
 	const lines = createInterface({ input: child.stdout, crlfDelay: Infinity });
 	const closed = new Promise<void>(resolve => child.once('close', () => resolve()));
 	return new Promise<void>((resolve, reject) => {
