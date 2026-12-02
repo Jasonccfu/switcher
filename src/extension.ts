@@ -1,5 +1,6 @@
+import { homedir } from 'node:os';
 import * as vscode from 'vscode';
-import { registerAccountsView } from './accountsView';
+import { claudeDefaultDirectory, claudeExecutable, registerAccountsView } from './accountsView';
 import { clearClaudeUsage, prepareClaudeUsage } from './claudeUsage';
 import { AccountProfile, createProfile, providerIds, providerLabels, terminalLaunch, validateProfileName } from './profiles';
 
@@ -44,6 +45,9 @@ export function activate(context: vscode.ExtensionContext): void {
 		const items: ProfileItem[] = [
 			...providerIds.flatMap(provider => {
 				const profiles = choices.filter(({ profile }) => profile.provider === provider);
+				if (!profiles.length && provider === 'claude' && action === 'login') {
+					profiles.push({ profile: accountsView.defaultClaudeProfile(), name: '登入 Claude Code' });
+				}
 				return profiles.length ? [
 					{ label: providerLabels[provider], kind: vscode.QuickPickItemKind.Separator },
 					...profiles.map(({ name, profile }) => ({ label: name, profile })),
@@ -99,6 +103,16 @@ export function activate(context: vscode.ExtensionContext): void {
 		let { command, env } = terminalLaunch(profile, action);
 		const documentUri = vscode.window.activeTextEditor?.document.uri;
 		const workspaceFolder = (documentUri && vscode.workspace.getWorkspaceFolder(documentUri)) ?? vscode.workspace.workspaceFolders?.[0];
+		const claude = profile.provider === 'claude';
+		const claudeCwd = workspaceFolder?.uri.fsPath ?? homedir();
+		const executable = claude ? await claudeExecutable() : undefined;
+		const defaultDirectory = claude && !profile.directory ? claudeDefaultDirectory() : undefined;
+		if (claude && action === 'open') {
+			await accountsView.verifyClaude(profile, claudeCwd, executable, defaultDirectory);
+		}
+		if (defaultDirectory) {
+			env = { ...env, CLAUDE_CONFIG_DIR: defaultDirectory };
+		}
 		if (action === 'login') {
 			if (profile.provider === 'claude') {
 				await clearClaudeUsage(profile).catch(() => {
@@ -107,7 +121,7 @@ export function activate(context: vscode.ExtensionContext): void {
 			}
 			accountsView.invalidate(profile);
 		}
-		if (profile.provider === 'claude' && action === 'open') {
+		if (claude && action === 'open') {
 			const capture = await prepareClaudeUsage(profile, workspaceFolder?.uri.fsPath).catch(() => {
 				void vscode.window.showWarningMessage('Claude Code is opening without Switcher usage capture.');
 				return undefined;
@@ -117,22 +131,28 @@ export function activate(context: vscode.ExtensionContext): void {
 				env = { ...env, ...capture.env };
 			}
 		}
+		if (executable) {
+			const cli = process.platform === 'win32' ? '"%SWITCHER_CLAUDE_EXECUTABLE%"' : '"$SWITCHER_CLAUDE_EXECUTABLE"';
+			command = cli + command.slice('claude'.length);
+			env = { ...env, SWITCHER_CLAUDE_EXECUTABLE: executable };
+		}
 		// Run named accounts before shell startup can restore the default login environment.
 		const managedShell = process.platform === 'win32' ? {
 			shellPath: process.env.ComSpec ?? 'cmd.exe',
-			shellArgs: `/d /k ${command}`,
+			shellArgs: executable ? `/d /s /k "${command}"` : `/d /k ${command}`,
 		} : {
 			shellPath: '/bin/sh',
 			shellArgs: ['-c', `${command}; exec /bin/sh -i`],
 		};
+		const useManagedShell = Boolean(profile.directory || claude);
 		const terminal = vscode.window.createTerminal({
 			name: action === 'login' ? `${label} (sign-in)` : label,
-			cwd: workspaceFolder?.uri,
+			cwd: workspaceFolder?.uri ?? (claude ? claudeCwd : undefined),
 			env,
-			...(profile.directory ? managedShell : {}),
+			...(useManagedShell ? managedShell : {}),
 		});
 		terminal.show();
-		if (!profile.directory) {
+		if (!useManagedShell) {
 			terminal.sendText(command);
 		}
 		if (action === 'open') {

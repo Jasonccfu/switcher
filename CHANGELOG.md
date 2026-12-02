@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.7
+
+- Keep the Claude Code section and sign-in available when no accounts have been detected.
+- Detect signed-in Claude accounts whose CLI does not report an email or plan.
+- Verify the selected Claude Code profile with the CLI before opening a terminal or marking it active.
+- Use the official Claude Code extension’s bundled CLI when available and report actionable sign-in or launch errors.
+
 ## 0.2.6
 
 - Verify the selected ChatGPT identity with Codex before asking to restart VS Code on Windows.

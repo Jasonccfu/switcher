@@ -1,8 +1,8 @@
 import { randomBytes } from 'node:crypto';
 import { stat } from 'node:fs/promises';
-import { basename, dirname } from 'node:path';
+import { basename, dirname, isAbsolute } from 'node:path';
 import * as vscode from 'vscode';
-import { readClaudeAccount, type ClaudeAccount } from './claudePlan';
+import { readClaudeAccount, verifyClaudeAccount, type ClaudeAccount } from './claudePlan';
 import { readClaudeUsage } from './claudeUsage';
 import { readCodexAccount } from './codexAccount';
 import { CodexAppServerShutdownError, signInCodexDevice, type CodexDeviceCode } from './codexDeviceLogin';
@@ -48,6 +48,35 @@ function codexExecutable(): string | undefined {
 function codexRunsInWsl(): boolean {
 	return Boolean(vscode.extensions.getExtension(officialExtensions.codex) &&
 		vscode.workspace.getConfiguration('chatgpt').get<boolean>('runCodexInWindowsSubsystemForLinux'));
+}
+
+export async function claudeExecutable(): Promise<string | undefined> {
+	const extension = vscode.extensions.getExtension(officialExtensions.claude);
+	if (extension?.extensionUri.scheme !== 'file') {
+		return;
+	}
+	const name = process.platform === 'win32' ? 'claude.exe' : 'claude';
+	const executable = vscode.Uri.joinPath(extension.extensionUri, 'resources', 'native-binary', name).fsPath;
+	if ((await stat(executable).catch(() => undefined))?.isFile()) {
+		return executable;
+	}
+}
+
+export function claudeDefaultDirectory(): string | undefined {
+	if (!vscode.extensions.getExtension(officialExtensions.claude)) {
+		return;
+	}
+	const config = vscode.workspace.getConfiguration('claudeCode');
+	type EnvironmentEntries = { name: string; value: string }[];
+	const entries = vscode.workspace.isTrusted === false
+		? config.inspect<EnvironmentEntries>('environmentVariables')?.globalValue
+		: config.get<EnvironmentEntries>('environmentVariables');
+	if (Array.isArray(entries)) {
+		const directory = entries.find(entry => entry?.name === 'CLAUDE_CONFIG_DIR')?.value;
+		if (typeof directory === 'string' && isAbsolute(directory)) {
+			return directory;
+		}
+	}
 }
 
 function installedLogos() {
@@ -124,7 +153,13 @@ export function registerAccountsView(context: vscode.ExtensionContext, actions: 
 		} },
 		vscode.window.onDidChangeActiveTerminal(updateActiveAccount),
 		vscode.window.onDidCloseTerminal(terminal => {
+			const signingIn = loginTerminals.get(terminal);
 			loginTerminals.delete(terminal);
+			const profile = signingIn ? profiles.get(signingIn) : undefined;
+			if (profile?.provider === 'claude') {
+				invalidate(profile);
+				void refreshUsage(false);
+			}
 			if (terminalAccounts.delete(terminal)) {
 				render();
 			}
@@ -177,10 +212,12 @@ export function registerAccountsView(context: vscode.ExtensionContext, actions: 
 		systemCodex,
 		reloadProfiles,
 		accountChoices,
+		defaultClaudeProfile: () => defaultProfile('claude'),
 		profileName,
 		invalidate,
 		startPairing,
 		switchCodex,
+		verifyClaude,
 		remove,
 		rename,
 		trackSignIn(profile: AccountProfile, terminal: vscode.Terminal): void {
@@ -301,11 +338,36 @@ export function registerAccountsView(context: vscode.ExtensionContext, actions: 
 		}
 	}
 
+	async function verifyClaude(profile: AccountProfile, cwd: string, executable?: string, defaultDirectory?: string): Promise<void> {
+		const id = accountId(profile);
+		switching = id;
+		render();
+		try {
+			const account = await verifyClaudeAccount(profile, cwd, executable, defaultDirectory);
+			revisions.set(id, (revisions.get(id) ?? 0) + 1);
+			claudeAccounts.set(id, { account, fetchedAt: Date.now() });
+			const cached = cache.get(id);
+			if (cached) {
+				cached.usage = { ...cached.usage, ...account };
+			}
+		} catch (error) {
+			invalidate(profile);
+			throw error;
+		} finally {
+			switching = undefined;
+			render();
+		}
+	}
+
 	function profileName(profile: AccountProfile): string | undefined {
 		const id = accountId(profile);
 		const alias = context.globalState.get<string>(`profileName:${id}`);
 		const usage = cache.get(id)?.usage;
-		return alias ?? (profile.directory ? profile.name : usage?.accountName ?? (usage?.plan === 'API Key' ? 'API Key' : undefined));
+		if (alias || profile.directory) {
+			return alias ?? profile.name;
+		}
+		const authenticated = claudeAccounts.get(id)?.account.loggedIn ? 'Claude Code 帳號' : undefined;
+		return usage?.accountName ?? (usage?.plan === 'API Key' ? 'API Key' : authenticated);
 	}
 
 	function accountChoices(): { profile: AccountProfile; name: string }[] {
@@ -524,10 +586,9 @@ export function registerAccountsView(context: vscode.ExtensionContext, actions: 
 	}
 
 	async function reloadProfiles(): Promise<void> {
-		const groups = await Promise.all(providerIds.map(async provider =>
-			[defaultProfile(provider), ...await listProfiles(storagePath, provider)],
-		));
-		profiles = new Map(groups.flat().map(profile => [accountId(profile), profile]));
+		const groups = await Promise.all(providerIds.map(provider => listProfiles(storagePath, provider)));
+		const all = [...providerIds.map(defaultProfile), ...groups.flat()];
+		profiles = new Map(all.map(profile => [accountId(profile), profile]));
 		for (const [id, profile] of profiles) {
 			if (!lastAccounts.has(profile.provider)
 				&& (legacyLastAccount === id || legacyLastAccount === `${providerLabels[profile.provider]} · ${profile.directory ? profile.name : 'Existing login'}`)) {
@@ -628,6 +689,9 @@ export function registerAccountsView(context: vscode.ExtensionContext, actions: 
 				]);
 				if (revision === revisions.get(id)) {
 					cache.set(id, { usage: account ? { ...usage, ...account } : usage, fetchedAt: Date.now() });
+					if (profile.provider === 'claude' && !profile.directory) {
+						render();
+					}
 				}
 			}));
 			render();
@@ -636,10 +700,10 @@ export function registerAccountsView(context: vscode.ExtensionContext, actions: 
 
 	async function claudeAccount(id: string, profile: AccountProfile, force: boolean, revision?: number): Promise<ClaudeAccount> {
 		const cached = claudeAccounts.get(id);
-		if (!force && cached && Date.now() - cached.fetchedAt < accountStatusCacheAge) {
+		if (!force && cached?.account.loggedIn && Date.now() - cached.fetchedAt < accountStatusCacheAge) {
 			return cached.account;
 		}
-		const account = await readClaudeAccount(profile).catch(() => ({}));
+		const account = await readClaudeAccount(profile, undefined, await claudeExecutable(), profile.directory ? undefined : claudeDefaultDirectory());
 		if (revision === revisions.get(id)) {
 			claudeAccounts.set(id, { account, fetchedAt: Date.now() });
 		}

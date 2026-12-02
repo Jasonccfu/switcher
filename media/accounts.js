@@ -189,7 +189,8 @@
 
 	function accountRow(account, index, usesSystemCodex) {
 		const switchesSystemCodex = usesSystemCodex && account.provider === 'codex';
-		const checking = switchesSystemCodex && account.switching;
+		const checking = account.switching === true;
+		const provider = providers.find(provider => provider.id === account.provider)?.name ?? account.provider;
 		const busy = checking || account.deleting;
 		const pendingRestart = switchesSystemCodex && account.pendingRestart;
 		const current = !pendingRestart && (account.current || (switchesSystemCodex && account.selected));
@@ -213,7 +214,6 @@
 		toggle.setAttribute('aria-expanded', String(expanded));
 		toggle.setAttribute('aria-controls', detailsId);
 		if (selected) {
-			const provider = providers.find(provider => provider.id === account.provider)?.name ?? account.provider;
 			const lines = [`${accountStatus}：${provider} · ${name}`];
 			if (pendingRestart) {
 				lines.push('重開 VS Code 後套用此帳號');
@@ -268,10 +268,10 @@
 		}
 		toggle.append(caret, identity, accountMetrics(account.usage, available, !selected));
 		const open = button('open', checking ? '驗證中' : switchesSystemCodex ? '切換' : '↗', account.id);
-		if (switchesSystemCodex) {
+		if (switchesSystemCodex || checking) {
 			open.classList.add('action--switch');
 		}
-		open.title = checking ? `正在驗證 Codex 帳號 ${name}` : switchesSystemCodex ? `切換預設 Codex ${name}` : `開啟 ${name}`;
+		open.title = checking ? `正在驗證 ${provider} 帳號 ${name}` : switchesSystemCodex ? `切換預設 Codex ${name}` : `開啟 ${name}`;
 		open.setAttribute('aria-label', open.title);
 		if (checking) {
 			open.setAttribute('aria-busy', 'true');
@@ -354,7 +354,7 @@
 			const records = message.accounts
 				.filter(account => account.provider === provider.id)
 				.sort((left, right) => Number(Boolean(left.isDefault)) - Number(Boolean(right.isDefault)));
-			if (records.length === 0) {
+			if (records.length === 0 && provider.id !== 'claude') {
 				continue;
 			}
 			const group = make('section', 'provider provider--' + provider.id);
@@ -369,12 +369,15 @@
 			}
 			heading.append(make('span', '', provider.name));
 			const list = make('div', 'provider__accounts');
-			list.append(...records.map((account, index) => accountRow(account, index, message.systemCodex === true)));
+			if (records.length === 0) {
+				const signIn = button('login', '登入 Claude Code', 'claude:default');
+				signIn.classList.add('provider__login');
+				list.append(signIn);
+			} else {
+				list.append(...records.map((account, index) => accountRow(account, index, message.systemCodex === true)));
+			}
 			group.append(heading, list);
 			groups.push(group);
-		}
-		if (message.accounts.length === 0 && !message.pairing) {
-			groups.push(make('p', 'empty', '新增帳號後即可檢查用量。'));
 		}
 		accounts.replaceChildren(...groups);
 		if (activeButton?.dataset.action) {

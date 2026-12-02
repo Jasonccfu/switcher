@@ -211,6 +211,12 @@ p {
 	border-bottom: 1px solid var(--soft-edge);
 }
 
+.provider__login {
+	margin-block-end: 5px;
+	border-color: var(--soft-edge);
+	color: var(--text);
+}
+
 .account + .account {
 	border-top: 1px solid var(--soft-edge);
 }

@@ -9,13 +9,18 @@ Switcher manages named Codex and Claude Code profiles from the VS Code sidebar. 
 
 ## Switch accounts
 
-1. Install the Codex and/or Claude Code CLI and make sure `codex` or `claude` is on your `PATH`.
+1. Install the Codex and/or Claude Code CLI. Switcher can use the CLI bundled with the official Claude Code extension when available. Standalone CLIs should be on your `PATH`.
 2. Click **Switcher** in the left Activity Bar to see the account dashboard.
 3. Click **新增** to create a named profile. Follow the sidebar pairing instructions for Codex or the terminal login for Claude Code. Detected default accounts appear under their login names.
 4. For Codex in local Windows, click **切換** beside a paired ChatGPT profile. Switcher checks that Codex reads the selected identity from the updated `CODEX_HOME`, then offers **重開 VS Code**. Confirm to load that account in the official Codex panel. Fully close and reopen other running Codex clients and terminal windows to apply the Windows default. [Codex environment variables](https://learn.chatgpt.com/docs/config-file/environment-variables#core-locations)
-5. For Claude Code, or for Codex outside local Windows, use **↗** to open the account in a new terminal. **Switcher: Switch Account** is also available from the Command Palette.
+5. For Claude Code, use **↗** to verify the selected profile and open it in a new terminal. Switcher checks the CLI's local sign-in status and, when reported, the profile directory and sign-in expiration. Expand the row and click **登入** if the profile needs to sign in. [Claude Code CLI reference](https://code.claude.com/docs/en/cli-reference#cli-commands)
+6. For Codex outside local Windows, **↗** opens the account in a new terminal. **Switcher: Switch Account** is also available from the Command Palette.
+
+If no Claude account is detected, use **登入 Claude Code** in its sidebar section. Switcher also reads a default Claude account configured with an absolute `CLAUDE_CONFIG_DIR` in the official extension’s settings. [Claude Code VS Code settings](https://code.claude.com/docs/en/vs-code#settings-reference)
 
 If a login expires, expand its row and click **裝置配對** for Codex or **登入** for Claude Code. You can also run **Switcher: Sign In to Account**. Switcher keeps named accounts in separate directories using `CODEX_HOME` and `CLAUDE_CONFIG_DIR`. Each CLI handles and stores its own credentials.
+
+Claude Code stores keyless Claude Console logins outside the profile directory. For independent Claude Code profiles, use Claude subscription accounts or per-profile Console API keys. [Claude Code multiple-account authentication](https://code.claude.com/docs/en/authentication#log-in-with-multiple-accounts)
 
 ### Codex device sign-in
 
