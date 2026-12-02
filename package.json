@@ -2,21 +2,42 @@
   "name": "switcher",
   "displayName": "Switcher",
   "description": "Switch profiles for Codex and Claude Code",
-  "version": "0.0.1",
+  "version": "0.1.0",
+  "publisher": "Jasonccfu",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Jasonccfu/switcher.git"
+  },
   "engines": {
     "vscode": "^1.146.0"
   },
   "categories": [
     "Other"
   ],
-  "activationEvents": [],
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "extensionKind": [
+    "workspace"
+  ],
   "main": "./out/extension.js",
   "contributes": {
     "commands": [
       {
-        "command": "switcher.helloWorld",
-        "title": "Hello World"
+        "command": "switcher.switchAccount",
+        "category": "Switcher",
+        "title": "Switch Account"
+      },
+      {
+        "command": "switcher.addAccount",
+        "category": "Switcher",
+        "title": "Add Account"
+      },
+      {
+        "command": "switcher.signIn",
+        "category": "Switcher",
+        "title": "Sign In to Account"
       }
     ]
   },
