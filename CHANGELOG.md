@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.4.0
+
+- Redesign the account sidebar: remaining-quota gauges on every row, an accent rail and badge for the account in use, and a clear Switch or Open button.
+- Expanded rows show only reset times, the last update, and real buttons, with delete kept quiet until pointed at. Escape collapses a row.
+- Experimental macOS support for Claude Code switching: swap the login in the login Keychain with the system `security` tool, using the same item names as Claude Code.
+- Check that each Keychain write landed, roll back Keychain items with the rest of a switch, and refuse logins stored in Claude Code's Keychain overflow item.
+- Identify the active Claude account from config files, so refreshing the sidebar never asks for Keychain access.
+
 ## 0.3.1
 
 - After a Claude Code switch, explain that the official panel refreshes on its own and remove the reload-window button.

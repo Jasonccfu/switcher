@@ -4,7 +4,9 @@ import { basename, dirname, isAbsolute, resolve } from 'node:path';
 import * as vscode from 'vscode';
 import { readClaudeAccount, verifyClaudeAccount, type ClaudeAccount } from './claudePlan';
 import { readClaudeUsage } from './claudeUsage';
+import { fileCredentialStore } from './claudeCredentialStore';
 import { activeClaudeSlot, claudeHome, switchClaudeAccount, type OAuthAccount } from './claudeSwitch';
+import { macKeychainStore } from './macKeychain';
 import { readCodexAccount } from './codexAccount';
 import { CodexAppServerShutdownError, signInCodexDevice, type CodexDeviceCode } from './codexDeviceLogin';
 import { readCodexHome, writeCodexHome, type WindowsCodexHomes } from './codexHome';
@@ -15,6 +17,8 @@ import { prepareVsCodeRestart } from './restartVsCode';
 import { AccountUsage } from './usage';
 
 const refreshInterval = 15_000;
+// macOS keeps Claude Code logins in the Keychain; Windows and Linux use .credentials.json.
+const claudeCredentials = process.platform === 'darwin' ? macKeychainStore() : fileCredentialStore;
 const accountStatusCacheAge = 90_000;
 const lastAccountKey = 'lastAccount';
 const codexOriginalHomeKey = 'codexOriginalUserHome';
@@ -370,7 +374,7 @@ export function registerAccountsView(context: vscode.ExtensionContext, actions: 
 
 	async function syncClaudeLive(): Promise<void> {
 		const named = namedClaudeProfiles();
-		const directory = await activeClaudeSlot(claudeHome(claudeDefaultDirectory()), named.map(profile => profile.directory));
+		const directory = await activeClaudeSlot(claudeHome(claudeDefaultDirectory()), named.map(profile => profile.directory), claudeCredentials);
 		const live = named.find(profile => profile.directory === directory);
 		claudeLive = live ? accountId(live) : undefined;
 	}
@@ -401,9 +405,6 @@ export function registerAccountsView(context: vscode.ExtensionContext, actions: 
 		if (!profile.directory) {
 			return;
 		}
-		if (process.platform === 'darwin') {
-			throw new Error('macOS 的 Claude Code 把登入存在鑰匙圈，Switcher 目前只能在 Windows 和 Linux 切換 Claude Code 帳號。');
-		}
 		const live = claudeHome(claudeDefaultDirectory());
 		const same = (left: string, right: string) => process.platform === 'win32'
 			? resolve(left).toLowerCase() === resolve(right).toLowerCase() : resolve(left) === resolve(right);
@@ -419,6 +420,7 @@ export function registerAccountsView(context: vscode.ExtensionContext, actions: 
 				target: profile.directory,
 				slots: namedClaudeProfiles().map(named => named.directory),
 				adoptSlot: adoptClaudeSlot,
+				store: claudeCredentials,
 			});
 			claudeLive = id;
 			lastAccounts.set('claude', id);

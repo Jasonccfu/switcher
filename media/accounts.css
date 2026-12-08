@@ -1,12 +1,14 @@
 :root {
 	--panel: var(--vscode-sideBar-background, #181818);
-	--card: var(--vscode-sideBarSectionHeader-background, #21252c);
 	--text: var(--vscode-sideBar-foreground, var(--vscode-foreground, #dedee3));
 	--muted: var(--vscode-descriptionForeground, #a7a7b4);
 	--focus: var(--vscode-focusBorder, #6f9de9);
-	--accent: var(--vscode-charts-blue, #5a9de0);
+	--hover: var(--vscode-list-hoverBackground, color-mix(in srgb, var(--text) 7%, transparent));
 	--warning: var(--vscode-editorWarning-foreground, #cca700);
-	--soft-edge: color-mix(in srgb, var(--text) 13%, transparent);
+	--danger: var(--vscode-errorForeground, #f48771);
+	--edge: color-mix(in srgb, var(--text) 14%, transparent);
+	--faint: color-mix(in srgb, var(--text) 9%, transparent);
+	--accent: var(--vscode-charts-blue, #5a9de0);
 	--ease-out: cubic-bezier(0.23, 1, 0.32, 1);
 }
 
@@ -28,45 +30,38 @@ button {
 
 h1,
 h2,
-h3,
-p {
+p,
+dl,
+dd {
 	margin: 0;
 }
 
+time,
+.gauge__value,
+.details__amount {
+	font-variant-numeric: tabular-nums;
+}
+
+.visually-hidden {
+	position: absolute;
+	inline-size: 1px;
+	block-size: 1px;
+	overflow: hidden;
+	clip-path: inset(50%);
+	white-space: nowrap;
+}
+
 #accounts {
-	padding: 0 10px 14px;
+	padding: 0 8px 16px;
 }
 
-.toolbar {
-	position: sticky;
-	z-index: 1;
-	top: 0;
-	display: flex;
-	flex-wrap: wrap;
-	align-items: center;
-	justify-content: space-between;
-	gap: 6px 8px;
-	padding: 7px 0;
-	border-bottom: 1px solid var(--soft-edge);
-	background: var(--panel);
-}
-
-.toolbar__heading {
-	font-size: 14px;
-	font-weight: 650;
-}
-
-.toolbar__actions {
-	display: flex;
-	align-items: center;
-	gap: 6px;
-}
+/* Buttons */
 
 .action {
-	min-height: 26px;
+	min-block-size: 24px;
 	padding: 2px 9px;
 	border: 1px solid transparent;
-	border-radius: 6px;
+	border-radius: 4px;
 	color: var(--text);
 	background: transparent;
 	cursor: pointer;
@@ -75,50 +70,99 @@ p {
 }
 
 .action:not([aria-disabled="true"]):hover {
-	background: var(--vscode-toolbar-hoverBackground, var(--card));
+	background: var(--vscode-toolbar-hoverBackground, var(--hover));
 }
 
 .action:focus-visible {
-	outline: 2px solid var(--focus);
-	outline-offset: 2px;
+	outline: 1px solid var(--focus);
+	outline-offset: 1px;
 }
 
-.action--add {
-	border-color: var(--vscode-button-border, transparent);
-	background: var(--vscode-button-background, #0e639c);
-	color: var(--vscode-button-foreground, #fff);
+.action[aria-disabled="true"] {
+	color: var(--vscode-disabledForeground, var(--muted));
+	cursor: default;
 }
 
-.action--add:not([aria-disabled="true"]):hover {
-	background: var(--vscode-button-hoverBackground, #1177bb);
+.action--add,
+.action--open,
+.action--login,
+.action--rename,
+.action--delete,
+.pairing__controls .action {
+	border-color: var(--vscode-button-secondaryBorder, var(--edge));
+	background: var(--vscode-button-secondaryBackground, transparent);
+	color: var(--vscode-button-secondaryForeground, var(--text));
 }
 
-.action--open {
+.action--add:not([aria-disabled="true"]):hover,
+.action--open:not([aria-disabled="true"]):hover,
+.action--login:not([aria-disabled="true"]):hover,
+.action--rename:not([aria-disabled="true"]):hover,
+.pairing__controls .action:not([aria-disabled="true"]):hover {
+	background: var(--vscode-button-secondaryHoverBackground, var(--hover));
+}
+
+/* Deleting is rare, so it stays quiet until pointed at. */
+.action--delete {
+	margin-inline-start: auto;
+	border-color: transparent;
+	background: transparent;
+	color: var(--muted);
+}
+
+.action--delete:not([aria-disabled="true"]):hover,
+.action--delete:not([aria-disabled="true"]):focus-visible {
+	border-color: color-mix(in srgb, var(--danger) 45%, transparent);
+	background: color-mix(in srgb, var(--danger) 12%, transparent);
+	color: var(--danger);
+}
+
+.action--refresh {
 	display: inline-grid;
-	inline-size: 28px;
-	min-block-size: 28px;
+	inline-size: 26px;
 	place-items: center;
 	padding: 0;
-	color: var(--muted);
 	font-size: 15px;
+	line-height: 1;
 }
 
-.action--switch {
-	inline-size: auto;
-	min-inline-size: 40px;
-	padding-inline: 6px;
-	font-size: 11px;
+.action--refreshing {
+	color: var(--muted);
+	cursor: default;
 }
+
+/* Toolbar */
+
+.toolbar {
+	position: sticky;
+	z-index: 1;
+	top: 0;
+	display: flex;
+	align-items: center;
+	justify-content: flex-end;
+	gap: 4px;
+	padding: 6px 0;
+	background: var(--panel);
+}
+
+.toolbar__actions {
+	display: flex;
+	align-items: center;
+	gap: 4px;
+}
+
+/* Device pairing */
 
 .pairing {
-	margin-block-start: 9px;
-	padding: 9px;
-	border: 1px solid var(--soft-edge);
+	margin-block: 4px 8px;
+	padding: 10px;
+	border: 1px solid var(--edge);
 	border-radius: 6px;
 }
 
 .pairing__heading {
 	font-size: 12px;
+	font-weight: 600;
 }
 
 .pairing__profile,
@@ -128,14 +172,15 @@ p {
 }
 
 .pairing__status {
-	margin-block: 6px;
+	margin-block: 6px 8px;
 }
 
 .pairing__code {
 	display: inline-block;
 	max-inline-size: 100%;
 	margin-block-end: 4px;
-	font: 600 15px/1.4 var(--vscode-editor-font-family, monospace);
+	font: 600 16px/1.4 var(--vscode-editor-font-family, monospace);
+	letter-spacing: 0.04em;
 	font-variant-numeric: tabular-nums;
 	overflow-wrap: anywhere;
 	user-select: all;
@@ -144,43 +189,14 @@ p {
 .pairing__controls {
 	display: flex;
 	flex-wrap: wrap;
-	gap: 2px;
+	gap: 4px;
 }
 
-.pairing__controls .action {
-	padding-inline: 5px;
-}
+/* Providers */
 
-.action--login,
-.action--rename {
-	color: var(--muted);
-}
-
-.action--delete {
-	color: var(--vscode-errorForeground, #f48771);
-}
-
-.action[aria-disabled="true"] {
-	color: var(--vscode-disabledForeground, var(--muted));
-	cursor: default;
-}
-
-.action--refresh {
-	display: inline-grid;
-	inline-size: 28px;
-	place-items: center;
-	padding: 0;
-	font-size: 16px;
-	line-height: 1.15;
-}
-
-.action--refreshing {
-	color: var(--muted);
-	cursor: default;
-}
-
-.provider {
-	margin-top: 13px;
+.provider + .provider,
+.pairing + .provider {
+	margin-block-start: 14px;
 }
 
 .provider--codex {
@@ -195,287 +211,355 @@ p {
 	display: flex;
 	align-items: center;
 	gap: 7px;
-	margin-bottom: 4px;
-	font-size: 13px;
-	font-weight: 650;
+	margin-block-end: 4px;
+	padding-inline: 4px;
+	font-size: 12px;
+	font-weight: 600;
 }
 
 .provider__logo {
-	width: 18px;
-	height: 18px;
+	inline-size: 16px;
+	block-size: 16px;
 	flex: none;
 	object-fit: contain;
 }
 
 .provider__accounts {
-	border-bottom: 1px solid var(--soft-edge);
+	display: grid;
+	gap: 2px;
 }
 
 .provider__login {
-	margin-block-end: 5px;
-	border-color: var(--soft-edge);
-	color: var(--text);
+	justify-self: start;
+	margin-inline: 4px;
+	border-color: var(--edge);
 }
 
-.account + .account {
-	border-top: 1px solid var(--soft-edge);
+/* Accounts */
+
+.account {
+	position: relative;
+	border-radius: 6px;
+}
+
+/* The accent rail marks the account Claude Code or Codex is using now. */
+.account::before {
+	position: absolute;
+	inset-block: 6px;
+	inset-inline-start: 0;
+	inline-size: 3px;
+	border-radius: 2px;
+	content: '';
+}
+
+.account--current {
+	background: color-mix(in srgb, var(--accent) 9%, transparent);
+}
+
+.account--current::before {
+	background: var(--accent);
+}
+
+.account--pending::before {
+	background: var(--warning);
+}
+
+.account--expanded:not(.account--current) {
+	background: var(--faint);
 }
 
 .account__row {
 	display: grid;
-	min-block-size: 42px;
 	grid-template-columns: minmax(0, 1fr) auto;
-	align-items: center;
-	gap: 2px;
-	padding: 1px 2px 1px 3px;
-}
-
-.account--selected .account__row {
+	align-items: start;
 	border-radius: 6px;
-	background: color-mix(in srgb, var(--accent) 7%, var(--panel));
 }
 
-.account--current .account__row {
-	background: color-mix(in srgb, var(--accent) 16%, var(--panel));
+.account:not(.account--expanded) .account__row:hover {
+	background: var(--hover);
 }
 
-.account--current .action--open:not([aria-disabled="true"]) {
-	color: var(--accent);
-}
-
-.action--toggle {
+.account__summary {
 	display: grid;
 	min-inline-size: 0;
-	min-block-size: 34px;
-	grid-template-columns: 8px minmax(0, 1fr) auto;
-	align-items: center;
-	gap: 5px;
-	padding: 3px 4px;
+	gap: 1px;
+	padding: 7px 4px 8px 10px;
+	border: 0;
 	text-align: start;
+	white-space: normal;
+}
+
+.account__summary:not([aria-disabled="true"]):hover {
+	background: transparent;
+}
+
+.account__title {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	min-inline-size: 0;
 }
 
 .account__caret {
-	justify-self: center;
+	flex: none;
 	inline-size: 5px;
 	block-size: 5px;
+	margin-inline-end: 1px;
 	border: solid var(--muted);
-	border-width: 1px 1px 0 0;
+	border-width: 1.5px 1.5px 0 0;
 	transform: rotate(45deg);
 }
 
-.action--toggle[aria-expanded="true"] .account__caret {
+.account__summary[aria-expanded="true"] .account__caret {
 	transform: rotate(135deg);
 }
 
-.account__identity,
-.account__heading,
-.account__controls,
-.account__profile {
-	display: flex;
-	align-items: baseline;
-	gap: 5px;
-	min-inline-size: 0;
-}
-
-.account__identity {
-	align-items: stretch;
-	flex-direction: column;
-	gap: 1px;
-}
-
-.account__alias {
-	color: var(--muted);
-	font-size: 10px;
-}
-
-.account__name,
-.account__alias,
-.account__plan {
+.account__name {
 	min-inline-size: 0;
 	overflow: hidden;
-	text-overflow: ellipsis;
-}
-
-.account__name {
+	font-size: 13px;
 	font-weight: 600;
+	text-overflow: ellipsis;
+	white-space: nowrap;
 }
 
 .account__plan {
-	max-inline-size: 60%;
+	flex: none;
+	padding: 0 5px;
+	border: 1px solid var(--edge);
+	border-radius: 3px;
 	color: var(--muted);
 	font-size: 10px;
-	font-weight: 600;
+	line-height: 15px;
+}
+
+.account__email {
+	padding-inline-start: 12px;
+	overflow: hidden;
+	color: var(--muted);
+	font-size: 11px;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.account__note {
+	color: var(--muted);
+	font-size: 11px;
+}
+
+.account__side {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-end;
+	gap: 5px;
+	padding: 7px 6px 0 0;
 }
 
 .account__state {
-	flex: none;
-	color: var(--accent);
+	padding: 0 7px;
+	border-radius: 999px;
+	background: color-mix(in srgb, var(--accent) 20%, transparent);
+	color: var(--text);
 	font-size: 10px;
 	font-weight: 600;
+	line-height: 18px;
+	white-space: nowrap;
 }
 
 .account__state--pending {
-	color: var(--warning);
+	background: color-mix(in srgb, var(--warning) 22%, transparent);
 }
 
-.account__alias + .account__state::before {
-	margin-inline-end: 4px;
-	content: '·';
+.action--open {
+	min-block-size: 22px;
+	padding: 1px 10px;
+	font-size: 11px;
 }
 
-.account__metrics {
+/* Remaining quota gauges */
+
+.account__gauges {
 	display: grid;
-	justify-items: end;
-	gap: 1px 6px;
+	gap: 3px;
+	margin-block-start: 6px;
+	padding-inline-start: 12px;
+}
+
+.gauge {
+	display: grid;
+	grid-template-columns: 3.4em minmax(24px, 1fr) 3em;
+	align-items: center;
+	gap: 7px;
+	font-size: 10.5px;
+	line-height: 14px;
+}
+
+.gauge__label {
 	color: var(--muted);
-	font-size: 10px;
-	font-variant-numeric: tabular-nums;
+	white-space: nowrap;
 }
 
-.account__metric {
-	display: inline-flex;
-	align-items: baseline;
-	gap: 2px;
+.gauge__track {
+	block-size: 4px;
+	overflow: hidden;
+	border-radius: 2px;
+	background: var(--edge);
 }
 
-.account__metric strong {
-	color: var(--text);
+.gauge__fill {
+	display: block;
+	inline-size: var(--level, 0%);
+	block-size: 100%;
+	border-radius: inherit;
+	background: var(--accent);
+}
+
+.gauge__value {
+	justify-self: end;
 	font-weight: 600;
 }
 
-.account__metric--low strong {
+.gauge--low .gauge__fill {
+	background: var(--warning);
+}
+
+.gauge--low .gauge__value {
 	color: var(--warning);
 }
 
+.gauge--stale .gauge__track {
+	background: repeating-linear-gradient(90deg, var(--edge) 0 3px, transparent 3px 6px);
+}
+
+.gauge--stale .gauge__value {
+	color: var(--muted);
+	font-weight: 400;
+}
+
+/* Expanded details: only what the row cannot show */
+
 .account__details {
-	padding: 7px 9px 8px 17px;
-	background: color-mix(in srgb, var(--card) 35%, var(--panel));
+	margin: 0 8px 8px 22px;
+	padding-block-start: 8px;
+	border-block-start: 1px solid var(--edge);
 }
 
-.account__signed-in {
-	margin-bottom: 6px;
-	font-size: 11px;
-	overflow-wrap: anywhere;
+.account__details--enter {
+	animation: details-in 180ms var(--ease-out);
 }
 
-.account__footer,
-.account__meta,
-.quota__headline {
-	display: flex;
-	flex-wrap: wrap;
-	align-items: baseline;
-	gap: 2px 6px;
+@keyframes details-in {
+	from {
+		opacity: 0;
+		transform: translateY(-3px);
+	}
 }
 
-.account__footer {
-	align-items: center;
-	justify-content: space-between;
-	margin-top: 4px;
-}
-
-.account__controls {
-	flex-wrap: wrap;
+.details__list {
+	display: grid;
 	gap: 3px;
 }
 
-.account__controls .action {
-	padding-inline: 5px;
-}
-
-.account__meta {
-	min-inline-size: 0;
-	color: var(--muted);
-	font-size: 10px;
-	overflow-wrap: anywhere;
-}
-
-.card__status,
-.card__details {
-	color: var(--muted);
-	font-size: 11px;
-	overflow-wrap: anywhere;
-}
-
-.card__status--loading {
-	color: var(--accent);
-}
-
-.card__details {
-	display: flex;
-	flex-wrap: wrap;
-	gap: 2px 9px;
-	margin-top: 8px;
-}
-
-.quota {
-	display: flex;
-	flex-wrap: wrap;
+.details__row {
+	display: grid;
+	grid-template-columns: minmax(4.5em, auto) minmax(0, 1fr);
 	align-items: baseline;
-	justify-content: space-between;
-	gap: 1px 8px;
-}
-
-.quota + .quota {
-	margin-top: 4px;
-}
-
-.quota__label {
-	min-width: 0;
-	font-size: 11px;
-	font-weight: 600;
-	overflow-wrap: anywhere;
-}
-
-.quota__used,
-time {
-	font-variant-numeric: tabular-nums;
-}
-
-.quota__pending {
-	color: var(--warning);
+	gap: 10px;
 	font-size: 11px;
 }
 
-.quota__used,
-.quota__reset {
+.details__row dt {
 	color: var(--muted);
-	font-size: 10px;
 }
 
-.quota__reset time {
+.details__row dd {
+	display: flex;
+	flex-wrap: wrap;
+	justify-content: space-between;
+	gap: 0 10px;
+}
+
+.details__reset:only-child {
+	margin-inline-start: auto;
+}
+
+.account__gauges:empty {
+	display: none;
+}
+
+.details__amount {
+	font-weight: 600;
+}
+
+.details__reset {
+	color: var(--muted);
+}
+
+.details__reset time {
 	color: var(--text);
 }
 
-.empty {
-	padding-top: 12px;
-	color: var(--muted);
-	font-size: 12px;
+.details__warn {
+	color: var(--warning);
 }
 
-@media (max-width: 248px) {
+.details__note {
+	margin-block-start: 6px;
+	color: var(--muted);
+	font-size: 11px;
+	overflow-wrap: anywhere;
+}
+
+.details__list + .details__note {
+	margin-block-start: 8px;
+}
+
+.details__actions {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 4px;
+	margin-block-start: 10px;
+}
+
+.details__actions .action {
+	min-block-size: 22px;
+	padding: 1px 8px;
+	font-size: 11px;
+}
+
+.empty {
+	padding-block-start: 12px;
+	color: var(--muted);
+}
+
+@media (max-width: 240px) {
 	#accounts {
-		padding-inline: 7px;
+		padding-inline: 4px;
 	}
 
-	.action--toggle {
-		grid-template-columns: 8px minmax(0, 1fr);
-		row-gap: 0;
+	.account__details {
+		margin-inline-start: 12px;
 	}
 
-	.account__metrics {
-		display: flex;
-		grid-column: 2;
-		flex-wrap: wrap;
-		justify-content: start;
+	.gauge {
+		grid-template-columns: 3.4em minmax(16px, 1fr) 2.8em;
+		gap: 5px;
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.account__details--enter {
+		animation: none;
 	}
 }
 
 @media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
-	.action:not(.action--toggle, [aria-disabled="true"]) {
-		transition: transform 140ms var(--ease-out);
+	.account__caret {
+		transition: transform 160ms var(--ease-out);
 	}
 
-	.action:not(.action--toggle, [aria-disabled="true"]):active:not(:focus-visible) {
+	.action:not(.account__summary, [aria-disabled="true"]):active:not(:focus-visible) {
 		transform: scale(0.97);
 	}
 }
@@ -485,8 +569,17 @@ time {
 		border: 1px solid CanvasText;
 	}
 
-	.account--selected .account__row {
+	.account--current {
 		outline: 1px solid Highlight;
 		outline-offset: -1px;
+	}
+
+	.account--current::before,
+	.gauge__fill {
+		background: Highlight;
+	}
+
+	.gauge__track {
+		background: GrayText;
 	}
 }
