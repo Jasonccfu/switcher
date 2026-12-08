@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.0
+
+- Switch the machine-wide Claude Code login on Windows and Linux, so the official Claude Code panel in VS Code and every terminal use the selected account without restarting.
+- Swap only the OAuth credential and the `oauthAccount` entry and keep MCP sign-ins, plugin secrets, projects, and settings, following the approach of realiti4/claude-swap.
+- Take Claude Code's credential and config locks during a switch, and roll back every file if any write fails.
+- Save the outgoing login back to its profile. A login that no profile owns is saved to a new profile instead of being lost.
+- Keep a single copy of each single-use refresh token: the active profile hands its token to the live login and gets it back on the next switch.
+
 ## 0.2.7
 
 - Keep the Claude Code section and sign-in available when no accounts have been detected.

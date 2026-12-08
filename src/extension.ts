@@ -88,6 +88,16 @@ export function activate(context: vscode.ExtensionContext): void {
 		}
 	}
 
+	async function switchClaude(profile: AccountProfile): Promise<void> {
+		const email = await accountsView.switchClaude(profile);
+		const name = email ?? accountsView.profileName(profile) ?? profile.name;
+		// Not awaited: a lingering notification must not block the next account action.
+		void vscode.window.showInformationMessage(
+			`已將 Claude Code 切換為 ${name}。VS Code 的 Claude Code 面板和終端機會在下一則訊息使用這個帳號；如果面板仍顯示舊帳號，請重新載入視窗。`,
+			'重新載入視窗',
+		).then(reload => reload && vscode.commands.executeCommand('workbench.action.reloadWindow'));
+	}
+
 	async function launch(profile: AccountProfile, action: 'open' | 'login'): Promise<void> {
 		if (profile.provider === 'codex') {
 			if (action === 'login') {
@@ -98,6 +108,10 @@ export function activate(context: vscode.ExtensionContext): void {
 				await accountsView.switchCodex(profile);
 				return;
 			}
+		}
+		if (profile.provider === 'claude' && action === 'open' && profile.directory) {
+			await switchClaude(profile);
+			return;
 		}
 		const label = `${providerLabels[profile.provider]} · ${accountsView.profileName(profile) ?? profile.name}`;
 		let { command, env } = terminalLaunch(profile, action);

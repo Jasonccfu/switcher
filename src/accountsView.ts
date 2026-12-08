@@ -1,15 +1,16 @@
 import { randomBytes } from 'node:crypto';
 import { stat } from 'node:fs/promises';
-import { basename, dirname, isAbsolute } from 'node:path';
+import { basename, dirname, isAbsolute, resolve } from 'node:path';
 import * as vscode from 'vscode';
 import { readClaudeAccount, verifyClaudeAccount, type ClaudeAccount } from './claudePlan';
 import { readClaudeUsage } from './claudeUsage';
+import { activeClaudeSlot, claudeHome, switchClaudeAccount, type OAuthAccount } from './claudeSwitch';
 import { readCodexAccount } from './codexAccount';
 import { CodexAppServerShutdownError, signInCodexDevice, type CodexDeviceCode } from './codexDeviceLogin';
 import { readCodexHome, writeCodexHome, type WindowsCodexHomes } from './codexHome';
 import { isSwitcherCodexHome, originalCodexHome, sameCodexHome, setVerifiedCodexHome } from './codexSelection';
 import { readCodexUsage } from './codexUsage';
-import { AccountProfile, deleteProfile, listProfiles, ProviderId, providerIds, providerLabels } from './profiles';
+import { AccountProfile, createProfile, deleteProfile, listProfiles, ProviderId, providerIds, providerLabels } from './profiles';
 import { prepareVsCodeRestart } from './restartVsCode';
 import { AccountUsage } from './usage';
 
@@ -138,6 +139,8 @@ export function registerAccountsView(context: vscode.ExtensionContext, actions: 
 	let cancelPendingRestart: (() => void) | undefined;
 	let deleting: string | undefined;
 	let switching: string | undefined;
+	// The named Claude profile whose login is the machine-wide Claude Code login.
+	let claudeLive: string | undefined;
 	let pairing: { id: string; profileName: string; abort: AbortController; code?: CodexDeviceCode; task: Promise<void> } | undefined;
 
 	const timer = setInterval(() => {
@@ -217,6 +220,7 @@ export function registerAccountsView(context: vscode.ExtensionContext, actions: 
 		invalidate,
 		startPairing,
 		switchCodex,
+		switchClaude,
 		verifyClaude,
 		remove,
 		rename,
@@ -359,6 +363,78 @@ export function registerAccountsView(context: vscode.ExtensionContext, actions: 
 		}
 	}
 
+	function namedClaudeProfiles(): (AccountProfile & { directory: string })[] {
+		return Array.from(profiles.values()).filter((profile): profile is AccountProfile & { directory: string } =>
+			profile.provider === 'claude' && profile.directory !== undefined);
+	}
+
+	async function syncClaudeLive(): Promise<void> {
+		const named = namedClaudeProfiles();
+		const directory = await activeClaudeSlot(claudeHome(claudeDefaultDirectory()), named.map(profile => profile.directory));
+		const live = named.find(profile => profile.directory === directory);
+		claudeLive = live ? accountId(live) : undefined;
+	}
+
+	async function adoptClaudeSlot(owner: OAuthAccount | undefined): Promise<string> {
+		const email = typeof owner?.emailAddress === 'string' ? owner.emailAddress : undefined;
+		const base = (email?.split('@')[0] ?? '').normalize()
+			.replace(/[^\p{L}\p{N} _-]/gu, '-').replace(/^[^\p{L}\p{N}]+/u, '').slice(0, 30) || 'Claude';
+		for (let attempt = 1; attempt <= 50; attempt++) {
+			const name = attempt === 1 ? base : `${base}-${attempt}`;
+			try {
+				const created = await createProfile(storagePath, 'claude', name);
+				if (email) {
+					await context.globalState.update(`profileName:${accountId(created)}`, email);
+				}
+				return created.directory ?? '';
+			} catch (error) {
+				if (!(error instanceof Error && error.message.includes('already exists'))) {
+					throw error;
+				}
+			}
+		}
+		throw new Error('無法為目前的 Claude Code 登入建立備份 profile。');
+	}
+
+	/** Makes the profile's login the Claude Code login for the whole machine, the VS Code panel included. */
+	async function switchClaude(profile: AccountProfile): Promise<string | undefined> {
+		if (!profile.directory) {
+			return;
+		}
+		if (process.platform === 'darwin') {
+			throw new Error('macOS 的 Claude Code 把登入存在鑰匙圈，Switcher 目前只能在 Windows 和 Linux 切換 Claude Code 帳號。');
+		}
+		const live = claudeHome(claudeDefaultDirectory());
+		const same = (left: string, right: string) => process.platform === 'win32'
+			? resolve(left).toLowerCase() === resolve(right).toLowerCase() : resolve(left) === resolve(right);
+		if (namedClaudeProfiles().some(named => same(named.directory, live.configHome))) {
+			throw new Error('VS Code 設定的 claudeCode.environmentVariables 把 CLAUDE_CONFIG_DIR 指向 Switcher 的 profile。請移除這個設定後再切換。');
+		}
+		const id = accountId(profile);
+		switching = id;
+		render();
+		try {
+			const result = await switchClaudeAccount({
+				live,
+				target: profile.directory,
+				slots: namedClaudeProfiles().map(named => named.directory),
+				adoptSlot: adoptClaudeSlot,
+			});
+			claudeLive = id;
+			lastAccounts.set('claude', id);
+			await context.workspaceState.update(`${lastAccountKey}:claude`, id);
+			for (const named of profiles.values()) {
+				if (named.provider === 'claude') {
+					invalidate(named);
+				}
+			}
+			return result.email;
+		} finally {
+			switching = undefined;
+			await reloadProfiles().catch(() => render());
+		}
+	}
+
 	function profileName(profile: AccountProfile): string | undefined {
 		const id = accountId(profile);
 		const alias = context.globalState.get<string>(`profileName:${id}`);
@@ -372,6 +448,9 @@ export function registerAccountsView(context: vscode.ExtensionContext, actions: 
 
 	function accountChoices(): { profile: AccountProfile; name: string }[] {
 		return Array.from(profiles.values()).flatMap(profile => {
+			if (profile.provider === 'claude' && !profile.directory && claudeLive) {
+				return [];
+			}
 			const name = profileName(profile);
 			return name ? [{ profile, name }] : [];
 		});
@@ -547,6 +626,7 @@ export function registerAccountsView(context: vscode.ExtensionContext, actions: 
 				if (systemCodex) {
 					await syncCodexHome();
 				}
+				await syncClaudeLive().catch(() => {});
 				await refreshUsage(true);
 				break;
 			case 'add':
@@ -598,6 +678,7 @@ export function registerAccountsView(context: vscode.ExtensionContext, actions: 
 		if (systemCodex) {
 			await syncCodexHome().catch(() => {});
 		}
+		await syncClaudeLive().catch(() => {});
 		render();
 		void refreshUsage(false);
 	}
@@ -625,14 +706,16 @@ export function registerAccountsView(context: vscode.ExtensionContext, actions: 
 				const usage = cache.get(id)?.usage;
 				const activeAccount = activeAccounts.get(profile.provider);
 				const managed = systemCodex && profile.provider === 'codex';
+				const liveClaude = profile.provider === 'claude' && claudeLive !== undefined;
 				return {
 					id,
 					name,
 					accountName: usage?.accountName,
 					provider: profile.provider,
 					isDefault: profile.directory === undefined,
-					selected: managed ? configuredAccount === id : (activeAccount ?? lastAccounts.get(profile.provider)) === id,
-					current: managed ? currentAccount === id : activeAccount === id,
+					selected: managed ? configuredAccount === id
+						: liveClaude ? claudeLive === id : (activeAccount ?? lastAccounts.get(profile.provider)) === id,
+					current: managed ? currentAccount === id : liveClaude ? claudeLive === id : activeAccount === id,
 					pendingRestart: managed && configuredAccount === id && !sameCodexHome(configured, running),
 					deleting: deleting === id,
 					switching: switching === id,
@@ -703,7 +786,10 @@ export function registerAccountsView(context: vscode.ExtensionContext, actions: 
 		if (!force && cached?.account.loggedIn && Date.now() - cached.fetchedAt < accountStatusCacheAge) {
 			return cached.account;
 		}
-		const account = await readClaudeAccount(profile, undefined, await claudeExecutable(), profile.directory ? undefined : claudeDefaultDirectory());
+		// The live profile handed its refresh token to the machine-wide login, so ask that login instead.
+		const live = id === claudeLive || !profile.directory;
+		const account = await readClaudeAccount(live ? defaultProfile('claude') : profile, undefined, await claudeExecutable(),
+			live ? claudeDefaultDirectory() : undefined);
 		if (revision === revisions.get(id)) {
 			claudeAccounts.set(id, { account, fetchedAt: Date.now() });
 		}
