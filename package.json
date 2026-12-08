@@ -2,7 +2,7 @@
   "name": "switcher",
   "displayName": "Switcher",
   "description": "Switch profiles for Codex and Claude Code",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "publisher": "Jasonccfu",
   "license": "MIT",
   "repository": {

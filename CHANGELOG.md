@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.1
+
+- After a Claude Code switch, explain that the official panel refreshes on its own and remove the reload-window button.
+
 ## 0.3.0
 
 - Switch the machine-wide Claude Code login on Windows and Linux, so the official Claude Code panel in VS Code and every terminal use the selected account without restarting.

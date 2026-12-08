@@ -91,11 +91,11 @@ export function activate(context: vscode.ExtensionContext): void {
 	async function switchClaude(profile: AccountProfile): Promise<void> {
 		const email = await accountsView.switchClaude(profile);
 		const name = email ?? accountsView.profileName(profile) ?? profile.name;
+		// The official extension watches ~/.claude.json, refreshes its panel, and restarts idle sessions on its own.
 		// Not awaited: a lingering notification must not block the next account action.
 		void vscode.window.showInformationMessage(
-			`已將 Claude Code 切換為 ${name}。VS Code 的 Claude Code 面板和終端機會在下一則訊息使用這個帳號；如果面板仍顯示舊帳號，請重新載入視窗。`,
-			'重新載入視窗',
-		).then(reload => reload && vscode.commands.executeCommand('workbench.action.reloadWindow'));
+			`已將 Claude Code 切換為 ${name}。官方 Claude Code 面板會自動更新，進行中的對話會在目前回覆結束後改用這個帳號，不需要重新啟動 VS Code。`,
+		);
 	}
 
 	async function launch(profile: AccountProfile, action: 'open' | 'login'): Promise<void> {
